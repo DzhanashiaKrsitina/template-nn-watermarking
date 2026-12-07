@@ -10,13 +10,15 @@ from .files import check_image
 from .nets import run_net
 
 
-def extract(Is, decoder, p):
+def extract(Is, decoder, p, *, return_raw=False, return_llr=False):
     """Извлечение ЦВЗ из изображения Is с помощью декодера decoder.
 
     Is - RGB-изображение 512 x 512 x 3 (uint8); ЦВЗ извлекается из канала 1 (R);
     p - параметры. Размер определяется по самому изображению.
     Возвращает (m_ex, time_extraction): бинарная матрица 2 x 256, столбец i - блок i
     (в том же порядке, что message), и время извлечения, с (без проверки выхода декодера).
+    return_raw - выходные вероятности L x N.
+    return_llr  - Hdata_soft.
     """
     check_image(Is, p.IMG_SIZE)    # RGB IMG_SIZE x IMG_SIZE, uint8
     t_start = time.perf_counter()  # замер времени извлечения
@@ -26,7 +28,8 @@ def extract(Is, decoder, p):
     N = blocks.shape[0]  # число блоков
 
     # Декодер: вероятность каждого бита, округление до 0 или 1
-    m_ex = np.round(run_net(decoder, blocks))
+    raw = run_net(decoder, blocks)
+    m_ex = np.round(raw)
     time_extraction = time.perf_counter() - t_start
 
     # Проверка выхода декодера: L бит на блок, значения 0 и 1
@@ -36,7 +39,13 @@ def extract(Is, decoder, p):
     if not np.isin(m_ex, [0, 1]).all():
         raise DWMError('DWM:decoderBinary', 'Выход декодера содержит значения, отличные от 0 и 1.')
     m_ex = m_ex.reshape(N, p.L).T.astype(np.uint8)
-    return m_ex, time_extraction
+    result = (m_ex, time_extraction)
+    if return_raw:
+        result += (raw.reshape(N, p.L).T,)
+    if return_llr:
+        prob = np.clip(raw.reshape(-1).astype(np.float64), 1e-6, 1 - 1e-6)
+        result += (np.log((1 - prob) / prob),)
+    return result
 
 
 def ber(message, m_ex):
