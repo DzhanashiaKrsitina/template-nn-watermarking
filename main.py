@@ -13,13 +13,13 @@ import dwm
 from dwm.files import IMAGE_EXTS, check_message, check_output_path
 
 # Входные данные
-embedding = False   # производить ли встраивание?
+embedding = True   # производить ли встраивание?
 
 # Для встраивания необходимо задать следующие параметры:
 message_file = 'message_.mat'                   # файл ЦВЗ: переменная message (2x256)
 message_correct_file = 'message_correct.mat'    # файл эталонного ЦВЗ: переменная message (2x256); если embedding = False, используется для сравнения с извлеченным ЦВЗ. Если нет, используется message_file
-cover_file = 'sample.jpg'                       # изображение-контейнер, RGB 512x512, 8 бит на канал
-watermarked_container = 'watermarked_container.jpg'  # путь для изображения с ЦВЗ (.png или .jpg)
+cover_file = 'text.png'                       # изображение-контейнер, RGB 512x512, 8 бит на канал
+watermarked_container = 'watermarked_container.png'  # путь для изображения с ЦВЗ (.png или .jpg)
 
 extraction = True  # производить ли извлечение?
 

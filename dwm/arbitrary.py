@@ -10,8 +10,8 @@ import numpy as np
 from .errors import DWMError
 from .blocks import image_to_blocks, blocks_to_image
 from .nets import run_net
-from .embed import complexity_mask, rgb2gray, gaussian_noise, to_uint8
-from .files import check_message
+from .embed import rgb2gray, embedding_mask, gaussian_noise, to_uint8, watermark_channel, replace_channel
+from .files import check_message, single_channel_as_2d
 
 
 def pad_image(image, size=32):
@@ -22,7 +22,10 @@ def pad_image(image, size=32):
     if not ph and not pw:
         return image.copy(), (h, w)
 
-    padded = np.pad(image, ((0, ph), (0, pw), (0, 0)), mode="edge")
+    padding = ((0, ph), (0, pw))
+    if image.ndim == 3:
+        padding += ((0, 0),)
+    padded = np.pad(image, padding, mode="edge")
     return padded, (h, w)
 
 
@@ -77,25 +80,28 @@ def embed_arbitrary(cover_image, message, encoder, c, p, rng=None):
 
     Возвращает изображение с ЦВЗ и время встраивания.
     """
-    image = np.asarray(cover_image)
+    image = single_channel_as_2d(cover_image)
 
-    if image.ndim != 3 or image.shape[2] != 3:
+    if image.ndim != 2 and (image.ndim != 3 or image.shape[2] != 3):
         raise DWMError("DWM:image", "Ожидается RGB-изображение.")
 
     if image.dtype != np.uint8 or not image.size:
         raise DWMError("DWM:image", "Ожидается непустое RGB-изображение uint8.")
 
+    grayscale = image.ndim == 2
+    if grayscale:
+        image = np.repeat(image[:, :, None], 3, axis=2)
     original_shape = image.shape[:2]
     padded, _ = pad_image(image, p.SIZE)
-    red = padded[:, :, 0]
-    N = red.size // p.SIZE ** 2
+    channel = watermark_channel(padded)
+    N = channel.size // p.SIZE ** 2
 
     message = np.asarray(message)
     check_message(message, p.L, N, p.SIZE)
 
     # Маска наложения: сложность (локальная энтропия) рабочего канала и всего изображения
     # в оттенках серого; в сложных областях шаблон накладывается сильнее
-    mask = (complexity_mask(red) + complexity_mask(rgb2gray(padded))) / 2
+    mask = embedding_mask(padded, channel)
 
     t_start = time.perf_counter()  # замер времени встраивания
 
@@ -103,7 +109,7 @@ def embed_arbitrary(cover_image, message, encoder, c, p, rng=None):
     message_array = np.mod(message.T.astype(np.float64)[:, :, None, None] + c, 2)
 
     # Блоки изображения N x 1 x SIZE x SIZE
-    I = image_to_blocks(red, p.SIZE).copy()
+    I = image_to_blocks(channel, p.SIZE).copy()
 
     # К пустым (нулевым) блокам добавляется шум
     empty = np.all(I == 0, axis=(1, 2, 3))
@@ -126,14 +132,16 @@ def embed_arbitrary(cover_image, message, encoder, c, p, rng=None):
                + I.min(axis=(2, 3), keepdims=True))
 
     # Наложение шаблона с весом alpha, зависящим от маски
-    alpha = 1 / (p.coef_up * (1 - mask) + p.coef_down * mask)
-    enc = blocks_to_image(enc, red.shape)
-    I = blocks_to_image(I, red.shape)
+    coef_up = p.coef_up_grayscale if grayscale else p.coef_up
+    alpha = 1 / (coef_up * (1 - mask) + p.coef_down * mask)
+    enc = blocks_to_image(enc, channel.shape)
+    I = blocks_to_image(I, channel.shape)
     stego = to_uint8(alpha * enc + (1 - alpha) * I)
 
-    result = padded.copy()
-    result[:, :, 0] = stego
+    result = replace_channel(padded, stego)
     result = crop_image(result, original_shape)
+    if grayscale:
+        result = rgb2gray(result)
 
     return result, time.perf_counter() - t_start
 
@@ -143,10 +151,10 @@ def extract_arbitrary(Is, decoder, p):
 
     Возвращает бинарную матрицу L x N и время извлечения.
     """
-    image = np.asarray(Is)
+    image = single_channel_as_2d(Is)
     padded, _ = pad_image(image, p.SIZE)
     t_start = time.perf_counter()
-    blocks = image_to_blocks(padded[:, :, 0], p.SIZE).astype(np.float32)
+    blocks = image_to_blocks(watermark_channel(padded), p.SIZE).astype(np.float32)
     N = blocks.shape[0]
 
     m_ex = np.round(run_net(decoder, blocks))

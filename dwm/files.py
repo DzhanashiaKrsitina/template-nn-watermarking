@@ -40,16 +40,24 @@ def check_output_path(path, exts, what):
                        'повторите запуск.' % (folder, what))
 
 
+def single_channel_as_2d(img):
+    img = np.asarray(img)
+    if img.ndim == 3 and img.shape[2] == 1:
+        return img[:, :, 0]
+    return img
+
+
 def check_image(img, IMG_SIZE, name='Изображение'):
     """Проверка массива изображения: IMG_SIZE x IMG_SIZE, 8 бит на канал (uint8), RGB."""
-    img = np.asarray(img)
+    img = single_channel_as_2d(img)
     if img.ndim < 2 or img.shape[0] != IMG_SIZE or img.shape[1] != IMG_SIZE:
         raise DWMError('DWM:imageSize', '%s должно иметь размер %dx%d, получено %s.'
                        % (name, IMG_SIZE, IMG_SIZE, 'x'.join(str(v) for v in img.shape[:2])))
     if img.dtype != np.uint8:
         raise DWMError('DWM:imageDepth', '%s должно иметь 8 бит на канал.' % name)
-    if img.ndim != 3 or img.shape[2] != 3:
-        raise DWMError('DWM:imageChannels', '%s должно быть RGB.' % name)
+    if img.ndim != 2 and (img.ndim != 3 or img.shape[2] != 3):
+        raise DWMError('DWM:imageChannels', '%s должно быть RGB или полутоновым.' % name)
+    return img
 
 
 def read_image(path, what, IMG_SIZE):
@@ -57,7 +65,9 @@ def read_image(path, what, IMG_SIZE):
     check_file(path, what)
     try:
         with Image.open(path) as im:
-            img = np.array(im)
+            if im.mode == "LA":
+                im = im.getchannel("L")
+            img = np.array(im.convert("RGB") if im.mode in ("P", "RGBA") else im)
     except (OSError, ValueError, SyntaxError):
         raise DWMError('DWM:imageFile', 'Файл %s не является изображением PNG или JPEG либо '
                        'поврежден.' % path) from None

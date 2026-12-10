@@ -11,7 +11,8 @@ class Params:
     net_path: str = 'dwm_networks.mat'      # файл сетей (кодер, декодер, матрица c)
 
     # Встраивание:
-    coef_up: float = 35                     # максимальный коэффициент наложения шаблона
+    coef_up: float = 35                    # максимальный коэффициент наложения шаблона
+    coef_up_grayscale: float = 35
     coef_down: float = 7                    # минимальный коэффициент наложения шаблона
 
     # Изображения и ЦВЗ (ТЗ 4.1.2, 4.1.3):
@@ -21,3 +22,4 @@ class Params:
     BER_threshold: float = 30               # метка обнаружена, если BER < 30 %
     PSNR_min: float = 30                    # ожидаемое значение PSNR, дБ
     SSIM_min: float = 0.9                   # ожидаемое значение SSIM
+

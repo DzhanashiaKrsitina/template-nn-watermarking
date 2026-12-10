@@ -17,21 +17,24 @@ def embed(cover_image, message, encoder, c, p, rng=None):
     message - бинарная матрица 2 x 256 (по одному столбцу на блок 32 x 32);
     c - вспомогательная бинарная матрица 32 x 32 (из файла сетей);
     p - параметры; rng - генератор случайных чисел (для шума).
-    ЦВЗ встраивается в канал 1 (R) изображения.
+    ЦВЗ встраивается в канал R изображения.
     Возвращает (stego_whole, time_embedding): изображение с ЦВЗ и время встраивания, с
     (после проверки входных данных и построения маски).
     """
     # Проверка входных данных: изображение RGB IMG_SIZE x IMG_SIZE (uint8),
     # ЦВЗ - L строк, по одному столбцу на блок, значения 0 и 1
-    check_image(cover_image, p.IMG_SIZE)
-    image = cover_image[:, :, 0]         # рабочий канал
+    cover_image = check_image(cover_image, p.IMG_SIZE)
+    grayscale = cover_image.ndim == 2
+    if grayscale:
+        cover_image = np.repeat(cover_image[:, :, None], 3, axis=2)
+    image = watermark_channel(cover_image)         # рабочий канал
     N = image.size // p.SIZE ** 2        # число блоков
     message = np.asarray(message)
     check_message(message, p.L, N, p.SIZE)
 
     # Маска наложения: сложность (локальная энтропия) рабочего канала и всего изображения
     # в оттенках серого; в сложных областях шаблон накладывается сильнее
-    mask = (complexity_mask(image) + complexity_mask(rgb2gray(cover_image))) / 2
+    mask = embedding_mask(cover_image, image)
 
     t_start = time.perf_counter()  # замер времени встраивания
 
@@ -45,6 +48,9 @@ def embed(cover_image, message, encoder, c, p, rng=None):
     empty = np.all(I == 0, axis=(1, 2, 3))
     if empty.any():
         I[empty] = gaussian_noise(I[empty], 0.01, rng)
+    saturated = np.all(I == 255, axis=(1, 2, 3))
+    if saturated.any():
+        I[saturated] = 255 - 10
 
     # Кодер: шаблон SI для каждого блока
     I = I.astype(np.float32)
@@ -59,19 +65,38 @@ def embed(cover_image, message, encoder, c, p, rng=None):
                + I.min(axis=(2, 3), keepdims=True))
 
     # Наложение шаблона с весом alpha, зависящим от маски
-    alpha = 1 / (p.coef_up * (1 - mask) + p.coef_down * mask)
+    coef_up = p.coef_up_grayscale if grayscale else p.coef_up
+    alpha = 1 / (coef_up * (1 - mask) + p.coef_down * mask)
     enc = blocks_to_image(enc, image.shape)
     I = blocks_to_image(I, image.shape)
     stego = to_uint8(alpha * enc + (1 - alpha) * I)
 
-    stego_whole = cover_image.copy()
-    stego_whole[:, :, 0] = stego
+    stego_whole = replace_channel(cover_image, stego)
+    if grayscale:
+        stego_whole = rgb2gray(stego_whole)
 
     time_embedding = time.perf_counter() - t_start
     return stego_whole, time_embedding
 
 
 # Вспомогательные функции
+
+def watermark_channel(rgb):
+    if rgb.ndim == 2:
+        return rgb
+    return rgb[:, :, 0]
+
+
+def replace_channel(rgb, stego):
+    result = rgb.copy()
+    result[:, :, 0] = stego
+    return result
+
+
+def embedding_mask(cover, channel):
+    mask = complexity_mask(channel)
+    return (mask + complexity_mask(rgb2gray(cover))) / 2
+
 
 def complexity_mask(image):
     """Локальная энтропия в окне 15 x 15, нормированная к [0, 1]."""

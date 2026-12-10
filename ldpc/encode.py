@@ -1,6 +1,7 @@
-from .matrices import G, _bits
+from .matrices import _bits, get_code
 
 
-def encode(message):
-    """Encode 256 bits into a 512-bit NumPy array in the original H column order."""
-    return (_bits(message, 256) @ G) % 2
+def encode(message, k=256):
+    """Кодирует k информационных битов."""
+    _, G, _ = get_code(k)
+    return (_bits(message, k) @ G) % 2

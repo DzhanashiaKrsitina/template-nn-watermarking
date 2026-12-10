@@ -10,5 +10,5 @@ def psnr(a, b):
 
 def ssim(a, b):
     """SSIM для RGB-изображений uint8 (среднее по каналам, окно Гаусса с СКО 1,5)."""
-    return structural_similarity(a, b, channel_axis=2, data_range=255,
+    return structural_similarity(a, b, channel_axis=None if a.ndim == 2 else 2, data_range=255,
                                  gaussian_weights=True, sigma=1.5, use_sample_covariance=False)

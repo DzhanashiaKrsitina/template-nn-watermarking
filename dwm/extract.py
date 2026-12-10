@@ -5,6 +5,7 @@ import time
 import numpy as np
 
 from .blocks import image_to_blocks
+from .embed import watermark_channel
 from .errors import DWMError
 from .files import check_image
 from .nets import run_net
@@ -13,18 +14,20 @@ from .nets import run_net
 def extract(Is, decoder, p, *, return_raw=False, return_llr=False):
     """Извлечение ЦВЗ из изображения Is с помощью декодера decoder.
 
-    Is - RGB-изображение 512 x 512 x 3 (uint8); ЦВЗ извлекается из канала 1 (R);
+    Is - RGB-изображение 512 x 512 x 3 (uint8); ЦВЗ извлекается из канала R;
     p - параметры. Размер определяется по самому изображению.
     Возвращает (m_ex, time_extraction): бинарная матрица 2 x 256, столбец i - блок i
     (в том же порядке, что message), и время извлечения, с (без проверки выхода декодера).
     return_raw - выходные вероятности L x N.
     return_llr  - Hdata_soft.
     """
-    check_image(Is, p.IMG_SIZE)    # RGB IMG_SIZE x IMG_SIZE, uint8
+    Is = check_image(Is, p.IMG_SIZE)
+    if Is.ndim == 2:
+        Is = np.repeat(Is[:, :, None], 3, axis=2)
     t_start = time.perf_counter()  # замер времени извлечения
 
     # Блоки рабочего канала N x 1 x SIZE x SIZE (в том же порядке, что при встраивании)
-    blocks = image_to_blocks(Is[:, :, 0], p.SIZE).astype(np.float32)
+    blocks = image_to_blocks(watermark_channel(Is), p.SIZE).astype(np.float32)
     N = blocks.shape[0]  # число блоков
 
     # Декодер: вероятность каждого бита, округление до 0 или 1
